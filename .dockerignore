@@ -1,0 +1,16 @@
+.git
+.pytest_cache
+__pycache__
+*.pyc
+node_modules
+site
+tests
+evals
+output
+data
+consulting_skill
+기획서_*.md
+검증해야할_*.md
+API_연결_*.md
+*.hwp
+*.pdf
