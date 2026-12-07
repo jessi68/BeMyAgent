@@ -6,7 +6,8 @@ param(
 $ErrorActionPreference = "Stop"
 
 $Container = "sajangnim-mcp-preflight"
-$body = '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+$initialize = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"docker-preflight","version":"1.0"}}}'
+$body = '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
 
 docker build --pull -t $Image .
 docker rm -f $Container 2>$null
@@ -24,14 +25,22 @@ try {
     }
     if (-not $health.ok) { throw "health check failed" }
 
+    $init = Invoke-RestMethod `
+        -Uri "http://127.0.0.1:$HostPort/mcp" `
+        -Method Post `
+        -ContentType "application/json" `
+        -Body $initialize
+    if ($init.error) { throw "initialize failed: $($init.error.message)" }
+
     $result = Invoke-RestMethod `
         -Uri "http://127.0.0.1:$HostPort/mcp" `
         -Method Post `
         -ContentType "application/json" `
         -Body $body
-    if (-not $result.tools) { throw "tools/list returned no tools" }
+    if ($result.error) { throw "tools/list failed: $($result.error.message)" }
+    if (-not $result.tools -or $result.tools.Count -lt 1) { throw "tools/list returned no tools" }
 
-    Write-Host "PASS: Docker image, process, /health, and /mcp tools/list"
+    Write-Host "PASS: Docker image, process, /health, MCP initialize, and tools/list ($($result.tools.Count) tools)"
 } finally {
     docker rm -f $Container 2>$null
 }
