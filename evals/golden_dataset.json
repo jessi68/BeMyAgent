@@ -1,0 +1,8 @@
+[
+  {"name":"normal_settlement","base_fee":100000,"included_revisions":2,"revision_fee":15000,"messages":[{"source_id":"m1","text":"기본 작업 완료"},{"source_id":"m2","text":"입금 30000원"}],"expected":{"total":"100000.00","paid":"30000.00","balance":"70000.00","revisions":0}},
+  {"name":"revision_overage","base_fee":100000,"included_revisions":1,"revision_fee":10000,"messages":[{"source_id":"m1","text":"수정 2회"}],"expected":{"total":"110000.00","revisions":2}},
+  {"name":"missing_rate_review","base_fee":100000,"included_revisions":0,"messages":[{"source_id":"m1","text":"추가 배너 작업"}],"expected":{"review_reason":"amount_or_rate_missing"}},
+  {"name":"duplicate_message","base_fee":100000,"messages":[{"source_id":"m1","text":"입금 30000원"},{"source_id":"m1","text":"입금 30000원"}],"expected":{"paid":"30000.00","duplicates":1}},
+  {"name":"extractor_error_fallback","base_fee":100000,"messages":[{"source_id":"m1","text":"입금 20000원"}],"expected":{"paid":"20000.00","warning":"fallback used"}}
+]
+

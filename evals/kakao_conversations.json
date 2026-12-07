@@ -1,0 +1,44 @@
+[
+  {
+    "name": "payment_and_revision_from_realistic_chat",
+    "chat_text": "2026. 12. 5. 오후 1:00, 고객 : 카드뉴스 5장 진행 부탁드려요.\n2026. 12. 5. 오후 1:02, 프리랜서 : 네, 기본 견적 150000원입니다.\n2026. 12. 5. 오후 1:30, 고객 : 1차 수정사항 보내드릴게요.\n2026. 12. 6. 오전 10:00, 고객 : 30000원 입금했습니다.",
+    "rules": {"base_fee": "150000", "included_revisions": 1, "revision_fee": "10000"},
+    "expected": {"paid": "30000.00", "revisions": 1, "review_count": 0}
+  },
+  {
+    "name": "ambiguous_extra_work_is_reviewed",
+    "chat_text": "2026. 12. 5. 오후 2:00, 고객 : 배너도 하나 추가 가능할까요? 단가는 나중에 정해요.",
+    "rules": {"base_fee": "150000"},
+    "expected": {"review_reason": "amount_or_rate_missing"}
+  },
+  {
+    "name": "duplicate_payment_from_two_sources_within_one_minute",
+    "chat_text": "2026. 12. 5. 오후 3:00, 고객 : 30000원 입금했습니다.\n2026. 12. 5. 오후 3:01, 고객(알림) : 30000원 입금했습니다.",
+    "rules": {"base_fee": "150000"},
+    "expected": {"paid": "30000.00", "duplicate_count": 1}
+  },
+  {
+    "name": "revision_rate_missing_is_reviewed",
+    "chat_text": "2026. 12. 5. 오후 4:00, 고객 : 2차 수정 요청드려요.",
+    "rules": {"base_fee": "150000", "included_revisions": 1},
+    "expected": {"review_reason": "revision_fee_missing"}
+  },
+  {
+    "name": "negated_payment_is_not_counted",
+    "chat_text": "2026. 12. 5. 오후 5:00, 고객 : 30000원 입금하지 않았습니다.",
+    "rules": {"base_fee": "150000"},
+    "expected": {"paid": "0.00", "review_count": 0}
+  },
+  {
+    "name": "proposed_payment_is_reviewed",
+    "chat_text": "2026. 12. 5. 오후 6:00, 고객 : 내일 5만원 입금 예정입니다.",
+    "rules": {"base_fee": "150000"},
+    "expected": {"paid": "0.00", "review_reason": "low_confidence"}
+  },
+  {
+    "name": "extra_rate_by_work_kind_is_calculated",
+    "chat_text": "2026. 12. 5. 오후 7:00, 고객 : 배너 2개 추가 확정합니다.",
+    "rules": {"base_fee": "150000", "extra_rates": {"배너": "20000"}},
+    "expected": {"confirmed_total": "190000.00"}
+  }
+]
