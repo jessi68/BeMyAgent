@@ -25,15 +25,21 @@ class McpHttpTests(unittest.TestCase):
         thread.start()
         try:
             connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
-            for request_id, method in ((1, "initialize"), (2, "tools/list")):
-                body = json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": {}}).encode()
+            for request_id, method, params in (
+                (1, "initialize", {"protocolVersion": "2024-11-05"}),
+                (2, "tools/list", {}),
+            ):
+                body = json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}).encode()
                 connection.request("POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
                 response = connection.getresponse()
                 payload = json.loads(response.read().decode())
                 self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Mcp-Session-Id"), "stateless")
                 self.assertEqual(payload["jsonrpc"], "2.0")
                 self.assertEqual(payload["id"], request_id)
                 self.assertIn("result", payload)
+                if method == "initialize":
+                    self.assertEqual(payload["result"]["protocolVersion"], "2024-11-05")
             connection.close()
         finally:
             server.shutdown()

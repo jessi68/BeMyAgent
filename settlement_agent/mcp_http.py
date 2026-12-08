@@ -22,11 +22,14 @@ def _dispatch(request: dict, pipeline: SettlementPipeline, service: KakaoCaseSer
     """Reuse the tested JSONL dispatcher without duplicating tool behavior."""
     method = request.get("method")
     if method == "initialize":
+        requested_version = (request.get("params") or {}).get("protocolVersion")
+        supported_versions = {"2024-11-05", "2025-03-26", "2025-06-18"}
+        protocol_version = requested_version if requested_version in supported_versions else "2024-11-05"
         return {
             "jsonrpc": "2.0",
             "id": request.get("id"),
             "result": {
-                "protocolVersion": "2025-03-26",
+                "protocolVersion": protocol_version,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "sajangnim-nextstep-mcp", "version": "0.1.0"},
             },
@@ -77,6 +80,9 @@ def make_handler(pipeline: SettlementPipeline, service: KakaoCaseService):
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            # The service is intentionally stateless, but MCP clients still
+            # expect a session identifier after initialize before tools/list.
+            self.send_header("Mcp-Session-Id", "stateless")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             if status != 202:
@@ -96,7 +102,7 @@ def make_handler(pipeline: SettlementPipeline, service: KakaoCaseService):
                 self._send_json(404, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.path not in {"/", "/mcp"}:
+            if self.path not in {"/", "/mcp", "/messages", "/messages/"}:
                 self._send_json(404, {"error": "not found"})
                 return
             try:
