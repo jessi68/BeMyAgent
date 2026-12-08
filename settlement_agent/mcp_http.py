@@ -49,10 +49,22 @@ def _dispatch(request: dict, pipeline: SettlementPipeline, service: KakaoCaseSer
     line = output_stream.getvalue().strip().splitlines()
     if not line:
         raise RuntimeError("MCP dispatcher returned no response")
-    response = json.loads(line[-1])
-    response.setdefault("jsonrpc", "2.0")
-    if "id" in request:
-        response.setdefault("id", request["id"])
+    legacy_response = json.loads(line[-1])
+    # The JSONL adapter predates the HTTP transport and returns the payload
+    # directly.  Streamable HTTP must expose every successful response as a
+    # JSON-RPC result so inspectors can continue from initialize to tools/list.
+    if "error" in legacy_response:
+        response = {
+            "jsonrpc": "2.0",
+            "id": request.get("id"),
+            "error": legacy_response["error"],
+        }
+    else:
+        response = {
+            "jsonrpc": "2.0",
+            "id": request.get("id"),
+            "result": legacy_response,
+        }
     return response
 
 
