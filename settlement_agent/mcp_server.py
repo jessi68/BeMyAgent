@@ -66,13 +66,35 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
         try:
             request = json.loads(line)
             if request.get("method") == "tools/list":
-                # MCP clients require an inputSchema for every advertised tool.
-                # Keep the schema permissive here because the dispatcher performs
-                # the tool-specific validation and returns JSON-RPC errors.
+                # MCP clients use these schemas to decide the argument names sent
+                # to tools.  A permissive empty schema made the Agent omit
+                # `keyword`, causing address_store_search to fail before any API
+                # request was made.
                 tool_schema = {
                     "type": "object",
                     "properties": {},
                     "additionalProperties": True,
+                }
+                address_schema = {
+                    "type": "object",
+                    "properties": {
+                        "keyword": {"type": "string", "description": "도로명주소 검색어"},
+                        "page": {"type": "integer", "minimum": 1, "default": 1},
+                        "count": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10},
+                    },
+                    "required": ["keyword"],
+                    "additionalProperties": False,
+                }
+                address_store_schema = {
+                    "type": "object",
+                    "properties": {
+                        "keyword": {"type": "string", "description": "도로명주소 검색어"},
+                        "industry_code": {"type": ["string", "null"], "description": "선택 업종 코드"},
+                        "page": {"type": "integer", "minimum": 1, "default": 1},
+                        "count": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
+                    },
+                    "required": ["keyword"],
+                    "additionalProperties": False,
                 }
                 tool_definitions = [
                     ("kakao_settlement_draft", "Parse an exported KakaoTalk conversation and return a review-gated settlement draft"),
@@ -98,7 +120,15 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
                 ]
                 response = {
                     "tools": [
-                        {"name": name, "description": description, "inputSchema": dict(tool_schema)}
+                        {
+                            "name": name,
+                            "description": description,
+                            "inputSchema": (
+                                address_schema if name == "address_search"
+                                else address_store_schema if name == "address_store_search"
+                                else dict(tool_schema)
+                            ),
+                        }
                         for name, description in tool_definitions
                     ]
                 }
