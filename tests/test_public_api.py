@@ -40,6 +40,23 @@ class TestPublicApiAdapters(unittest.TestCase):
         self.assertFalse(result["connected"])
         self.assertEqual(result["source"], "sbiz_store")
 
+    def test_juso_api_error_is_returned_without_server_exception(self):
+        payload = {"results": {"common": {"errorCode": "E001", "errorMessage": "invalid key"}}}
+        with patch.dict(os.environ, {"JUSO_CONFM_KEY": "juso-key"}):
+            with patch("settlement_agent.public_api.urlopen", return_value=_Response(payload)):
+                result = juso_address_search("서울특별시 마포구")
+        self.assertFalse(result["connected"])
+        self.assertIn("E001", result["reason"])
+        self.assertEqual(result["results"], [])
+
+    def test_juso_missing_total_count_is_returned_without_server_exception(self):
+        payload = {"results": {"common": {}, "juso": []}}
+        with patch.dict(os.environ, {"JUSO_CONFM_KEY": "juso-key"}):
+            with patch("settlement_agent.public_api.urlopen", return_value=_Response(payload)):
+                result = juso_address_search("서울특별시 마포구")
+        self.assertFalse(result["connected"])
+        self.assertEqual(result["total_count"], 0)
+
     def test_support_catalog_is_explicit_when_url_is_missing(self):
         result = support_program_csv_search(url="", region="서울", industry="카페")
         self.assertFalse(result["connected"])

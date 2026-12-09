@@ -68,12 +68,31 @@ def juso_address_search(keyword: str, page: int = 1, count: int = 10) -> dict:
             payload = json.loads(response.read().decode("utf-8"))
     except Exception as exc:
         raise PublicApiError(f"Juso address lookup failed: {exc}") from exc
-    common = payload.get("results", {}).get("common", {})
+    results = payload.get("results", {}) if isinstance(payload, dict) else {}
+    common = results.get("common", {}) if isinstance(results, dict) else {}
+    error_code = str(common.get("errorCode", "")).strip()
+    total_count = common.get("totalCount")
+    if error_code and error_code not in {"0", "00"}:
+        return {
+            "connected": False,
+            "source": "juso",
+            "reason": f"도로명주소 API 오류({error_code}): {common.get('errorMessage') or '인증키 또는 요청값을 확인하세요.'}",
+            "results": [],
+            "total_count": 0,
+        }
+    if total_count is None:
+        return {
+            "connected": False,
+            "source": "juso",
+            "reason": "도로명주소 API 응답에 검색 결과 수가 없습니다. 인증키 형식과 환경변수를 확인하세요.",
+            "results": [],
+            "total_count": 0,
+        }
     return {
         "connected": True,
         "source": "행정안전부 도로명주소 검색 API",
-        "total_count": int(common.get("totalCount", 0)),
-        "results": payload.get("results", {}).get("juso", []),
+        "total_count": int(total_count),
+        "results": results.get("juso", []) if isinstance(results, dict) else [],
     }
 
 
