@@ -158,10 +158,10 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
                 response = {"structuredContent": business_status_check(args)}
             elif request.get("method") == "tools/call" and request["params"]["name"] == "address_search":
                 args = request["params"].get("arguments", {})
-                response = {"structuredContent": address_search(args)}
+                response = _tool_result(address_search(args))
             elif request.get("method") == "tools/call" and request["params"]["name"] == "address_store_search":
                 args = request["params"].get("arguments", {})
-                response = {"structuredContent": address_store_search(args)}
+                response = _tool_result(address_store_search(args))
             elif request.get("method") == "tools/call" and request["params"]["name"] == "support_program_search":
                 args = request["params"].get("arguments", {})
                 response = {"structuredContent": {"programs": support_program_search(args)}}
@@ -242,6 +242,15 @@ def _jsonable(value):
     if isinstance(value, dict):
         return {key: _jsonable(item) for key, item in value.items()}
     return value
+
+
+def _tool_result(value):
+    """Expose tool output in both MCP content and structured data forms."""
+    payload = _jsonable(value)
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, default=str)}],
+        "structuredContent": payload,
+    }
 
 
 def main() -> None:

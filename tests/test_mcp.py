@@ -2,6 +2,7 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 from settlement_agent.kakao import KakaoRuleExtractor
 from settlement_agent.mcp_server import serve
@@ -49,6 +50,22 @@ class TestMcpAdapter(unittest.TestCase):
             response = json.loads(output.getvalue())
             self.assertNotIn("error", response, response)
         self.assertEqual(json.loads(output.getvalue())["structuredContent"]["allowable_cac"], "60000")
+
+    def test_address_tool_returns_model_readable_content(self):
+        request = {"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "address_store_search", "arguments": {"keyword": "서울특별시 마포구 양화로 45"}}}
+        output = io.StringIO()
+        with patch("settlement_agent.mcp_server.address_store_search", return_value={"connected": True, "address": {"roadAddr": "서울특별시 마포구 양화로 45"}, "stores": [], "total_count": 0}), redirect_stdout(output):
+            import sys
+            old = sys.stdin
+            try:
+                sys.stdin = io.StringIO(json.dumps(request, ensure_ascii=False) + "\n")
+                serve(SettlementPipeline(KakaoRuleExtractor(), KakaoRuleExtractor()))
+            finally:
+                sys.stdin = old
+        response = json.loads(output.getvalue())
+        self.assertIn("content", response)
+        self.assertIn("양화로 45", response["content"][0]["text"])
+        self.assertEqual(response["structuredContent"]["connected"], True)
 
     def test_kakao_tool_returns_structured_draft(self):
         request = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "kakao_settlement_draft", "arguments": {"base_fee": "100000", "chat_text": "2026. 12. 5. 오후 3:00, 고객 : 30000원 입금했습니다."}}}
