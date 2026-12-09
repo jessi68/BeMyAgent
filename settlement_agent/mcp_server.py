@@ -16,6 +16,7 @@ from .kakao_integration import HttpKakaoTransport, KakaoCaseService
 from .workflow import build_timeline
 from .small_business import (
     address_search,
+    address_store_search,
     action_complete,
     business_status_check,
     closure_action_plan as decision_action_plan,
@@ -84,6 +85,7 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
                     ("kakao_reply_send", "Send an already approved reply through the configured Kakao Bot API"),
                     ("business_status_check", "Query the official National Tax Service business status when configured"),
                     ("address_search", "Search official Korean road-name addresses when configured"),
+                    ("address_store_search", "Resolve an address and search nearby stores from the approved commercial district API"),
                     ("store_search", "Search local stores from the approved small-business commercial district API"),
                     ("support_program_search", "Find region and industry support-program candidates with official source links"),
                     ("support_catalog_search", "Search the configured official SME support-program CSV"),
@@ -127,6 +129,9 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
             elif request.get("method") == "tools/call" and request["params"]["name"] == "address_search":
                 args = request["params"].get("arguments", {})
                 response = {"structuredContent": address_search(args)}
+            elif request.get("method") == "tools/call" and request["params"]["name"] == "address_store_search":
+                args = request["params"].get("arguments", {})
+                response = {"structuredContent": address_store_search(args)}
             elif request.get("method") == "tools/call" and request["params"]["name"] == "support_program_search":
                 args = request["params"].get("arguments", {})
                 response = {"structuredContent": {"programs": support_program_search(args)}}

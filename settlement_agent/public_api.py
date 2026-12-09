@@ -6,7 +6,7 @@ import csv
 import io
 import os
 import re
-from urllib.parse import urlencode
+from urllib.parse import unquote, urlencode
 from urllib.request import Request, urlopen
 
 
@@ -15,7 +15,9 @@ class PublicApiError(RuntimeError):
 
 
 def _service_key(name: str) -> str | None:
-    return os.getenv(name) or None
+    value = os.getenv(name) or None
+    # data.go.kr keys are often copied in encoded form; urlencode() must not double-encode them.
+    return unquote(value) if value else None
 
 
 def nts_business_status(business_registration_number: str) -> dict:
@@ -75,7 +77,7 @@ def juso_address_search(keyword: str, page: int = 1, count: int = 10) -> dict:
     }
 
 
-def sbiz_store_search(*, div_id: str, key: str, industry: str | None = None, page: int = 1, count: int = 20) -> dict:
+def sbiz_store_search(*, div_id: str, key: str, industry_code: str | None = None, page: int = 1, count: int = 20) -> dict:
     """Search stores from the approved 소상공인시장진흥공단 API."""
     service_key = _service_key("SBIZ_SERVICE_KEY")
     if not service_key:
@@ -90,8 +92,8 @@ def sbiz_store_search(*, div_id: str, key: str, industry: str | None = None, pag
         "key": key,
         "type": "json",
     }
-    if industry:
-        params["indsLclsNm"] = industry
+    if industry_code:
+        params["indsLclsCd"] = industry_code
     url = "https://apis.data.go.kr/B553077/api/open/sdsc2/storeListInDong?" + urlencode(params)
     try:
         with urlopen(Request(url, headers={"Accept": "application/json"}), timeout=10) as response:
@@ -104,6 +106,30 @@ def sbiz_store_search(*, div_id: str, key: str, industry: str | None = None, pag
         "source": "소상공인시장진흥공단 상가(상권)정보 API",
         "total_count": int(body.get("totalCount", 0)),
         "items": body.get("items", {}).get("item", []) if isinstance(body.get("items"), dict) else [],
+    }
+
+
+
+def address_store_search(*, keyword: str, industry_code: str | None = None, page: int = 1, count: int = 100) -> dict:
+    """Resolve an address, derive the 8-digit administrative-area code, then list stores."""
+    address = juso_address_search(keyword, 1, 10)
+    if not address.get("connected"):
+        return {"connected": False, "source": "juso+sbiz", "address": address, "stores": [], "reason": address.get("reason")}
+    candidates = address.get("results") or []
+    selected = next((item for item in candidates if str(item.get("admCd", "")).strip()), None)
+    if not selected:
+        return {"connected": True, "source": "juso+sbiz", "address": address, "stores": [], "reason": "주소 결과에 행정구역 코드가 없습니다."}
+    adm_cd = str(selected["admCd"]).strip()
+    dong_code = adm_cd[:8]
+    stores = sbiz_store_search(div_id="adongCd", key=dong_code, industry_code=industry_code, page=page, count=count)
+    return {
+        "connected": bool(stores.get("connected")),
+        "source": "행정안전부 도로명주소 검색 API + 소상공인시장진흥공단 상가(상권)정보 API",
+        "address": selected,
+        "administrative_dong_code": dong_code,
+        "stores": stores.get("items", []),
+        "total_count": stores.get("total_count", 0),
+        "reason": stores.get("reason"),
     }
 
 

@@ -11,12 +11,19 @@ from decimal import Decimal, InvalidOperation
 import os
 from typing import Any
 
-from .public_api import juso_address_search, nts_business_status, sbiz_store_search, support_program_csv_search
+from .public_api import address_store_search as public_address_store_search, juso_address_search, nts_business_status, sbiz_store_search, support_program_csv_search
 from .consulting import ContributionMarginInput, UnitEconomicsInput, calculate_contribution_margin, calculate_unit_economics, evaluate_acquisition_economics
 from .consultant import review_consultant_advice
 from .operating_rag import build_hypotheses, evaluate_experiment_result, retrieve_operating_playbook
 from .subagents import build_subagent_outputs, orchestrate_consultant_advice
 from .llm import synthesize_operating_advice
+
+
+def _won(value: Any) -> str:
+    try:
+        return f"{int(Decimal(str(value))):,}원"
+    except (InvalidOperation, TypeError, ValueError):
+        return str(value)
 
 
 @dataclass(frozen=True)
@@ -109,11 +116,21 @@ def address_search(args: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+
+def address_store_search(args: dict[str, Any]) -> dict[str, Any]:
+    return public_address_store_search(
+        keyword=str(args.get("keyword", "")),
+        industry_code=args.get("industry_code"),
+        page=int(args.get("page", 1)),
+        count=int(args.get("count", 100)),
+    )
+
+
 def store_search(args: dict[str, Any]) -> dict[str, Any]:
     return sbiz_store_search(
         div_id=str(args.get("div_id", "")),
         key=str(args.get("key", "")),
-        industry=args.get("industry"),
+        industry_code=args.get("industry_code"),
         page=int(args.get("page", 1)),
         count=int(args.get("count", 20)),
     )
@@ -245,6 +262,13 @@ def data_management_plan(args: dict[str, Any]) -> dict[str, Any]:
     uploaded_files = args.get("uploaded_files") if isinstance(args.get("uploaded_files"), list) else []
     drive_urls = args.get("google_drive_urls") if isinstance(args.get("google_drive_urls"), list) else []
     provided = dict(provided)
+    photo_files = [
+        {"name": str(item.get("name", "")), "type": str(item.get("type", "")), "status": "attached"}
+        for item in uploaded_files
+        if isinstance(item, dict)
+        and item.get("name")
+        and str(item.get("type", "")).lower().startswith("image/")
+    ]
     file_key_hints = {
         "sales_history": ("매출", "sales", "매출표"),
         "item_sales_cost": ("메뉴", "상품", "원가", "cost", "menu"),
@@ -283,6 +307,9 @@ def data_management_plan(args: dict[str, Any]) -> dict[str, Any]:
             "permit_notes": "전환 업종의 인허가·시설 확인 메모",
             "lease_terms": "업종 변경·용도 변경 관련 임대차 조건",
         }
+    pain_points = {str(item) for item in (args.get("pain_points") or [])}
+    if pain_points & {"홍보", "온라인 판매 검토", "고객 유입", "매장 분위기", "메뉴판", "사진 피드백"}:
+        required["store_photos"] = "매장 외관·내부·메뉴판·대표 상품 사진"
     aliases = {
         "sales_history": ("sales_history", "sales", "monthly_sales"),
         "item_sales_cost": ("item_sales_cost", "menu_cost", "product_cost"),
@@ -309,6 +336,7 @@ def data_management_plan(args: dict[str, Any]) -> dict[str, Any]:
                 {"name": str(item.get("name", "")), "type": str(item.get("type", "")), "status": "attached"}
                 for item in uploaded_files if isinstance(item, dict) and item.get("name")
             ],
+            "store_photos": photo_files,
             "google_drive": [
                 {"url": str(url), "status": "linked_pending_read", "note": "Drive 권한 인증 후 파일 내용을 읽을 수 있음"}
                 for url in drive_urls if str(url).strip()
@@ -484,10 +512,11 @@ def closure_action_plan(args: dict[str, Any]) -> dict[str, Any]:
             experiment = {
                 "id": "value_ladder",
                 "duration": "2주",
-                "action": "기존 가격은 유지하고 고마진 세트 또는 프리미엄 메뉴 1개만 시험",
-                "success_criteria": ["객단가 10% 이상 상승", "메뉴별 마진이 기존보다 낮아지지 않음", "재구매율이 유지됨"],
-                "stop_criteria": ["판매량은 늘지만 실제 이익이 감소", "기존 대표 메뉴 판매가 급감", "운영 복잡도가 인건비를 증가"],
-                "next_decision": "성공하면 대표 메뉴로 확대하고, 실패하면 메뉴 구성·원가를 다시 조정",
+                "action": "기존 메뉴 가격은 유지하고, 한산 시간대에 기간 한정 특별 메뉴 또는 추가 구매형 세트 1개만 시험",
+                "success_criteria": ["객단가 또는 추가 구매율 개선", "할인·추가 원가 후 주문당 공헌이익이 기존 이상", "기존 대표 메뉴 판매와 재구매율 유지"],
+                "stop_criteria": ["판매량은 늘지만 실제 이익이 감소", "기존 대표 메뉴 판매가 급감", "운영 복잡도가 인건비를 증가", "재고·폐기 부담 발생"],
+                "guardrails": ["2주 동안 기존 메뉴 가격 인상 금지", "할인은 기간·시간대·수량을 제한", "할인율은 원가·수수료 차감 후 공헌이익을 확인한 뒤 결정", "실험 종료 후 자동 연장·상시 할인 금지"],
+                "next_decision": "성공하면 해당 특별 메뉴만 연장 검토하고, 실패하면 즉시 종료 후 메뉴 구성·원가를 다시 조정",
             }
         elif profile.industry in {"카페", "음식점", "식당"}:
             experiment = {
@@ -510,6 +539,34 @@ def closure_action_plan(args: dict[str, Any]) -> dict[str, Any]:
         experiments.append(experiment)
     data_management = data_management_plan(args)
     economics = operational_economics(args)
+    unit = economics.get("unit") or {}
+    if unit:
+        monthly_revenue = Decimal(str(unit["monthly_revenue"]))
+        break_even_revenue = Decimal(str(unit["break_even_revenue"]))
+        operating_profit = Decimal(str(unit["operating_profit"]))
+        target_revenue = (monthly_revenue * Decimal("1.05")).quantize(Decimal("1"))
+        extra_revenue = target_revenue - monthly_revenue
+        recommendations.insert(
+            0,
+            f"숫자 진단: 입력 기준 월매출 {_won(monthly_revenue)}, 손익분기 {_won(break_even_revenue)}, 영업이익 {_won(operating_profit)}. "
+            f"첫 목표는 가격 인상이 아니라 월 {_won(target_revenue)}(현재 대비 +{_won(extra_revenue)})로 설정",
+        )
+        if args.get("average_ticket") not in (None, "") and args.get("customers_per_day") not in (None, ""):
+            average_ticket = Decimal(str(args["average_ticket"]))
+            customers_per_day = Decimal(str(args["customers_per_day"]))
+            extra_orders = (customers_per_day * Decimal("0.05")).quantize(Decimal("0.1"))
+            target_ticket = (average_ticket * Decimal("1.05")).quantize(Decimal("1"))
+            recommendations.append(
+                f"첫 2주 실험: 기존 가격은 유지하고 오후 세트·토핑·디저트 중 1개만 노출해 객단가를 "
+                f"{_won(average_ticket)}에서 약 {_won(target_ticket)}로 올리거나 하루 추가 주문 {extra_orders}건을 목표로 측정",
+            )
+    products = economics.get("products") or []
+    if products:
+        weakest = min(products, key=lambda item: Decimal(str(item.get("contribution_margin", 0))))
+        recommendations.append(
+            f"메뉴 우선 조치: {weakest.get('name', '대표 상품')}의 주문당 공헌이익이 "
+            f"{_won(weakest.get('contribution_margin', 0))}이므로 광고 확대 전 원가·포장·수수료를 먼저 분리 확인",
+        )
     rag = retrieve_operating_playbook(
         profile.industry,
         " ".join(str(item) for item in args.get("pain_points", [])),
