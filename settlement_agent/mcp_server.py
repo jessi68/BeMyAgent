@@ -24,6 +24,13 @@ from .small_business import (
     store_search,
     support_catalog_search,
 )
+from .consulting import (
+    ContributionMarginInput,
+    UnitEconomicsInput,
+    calculate_contribution_margin,
+    calculate_unit_economics,
+    evaluate_acquisition_economics,
+)
 
 
 def _contract_rules(args):
@@ -58,24 +65,41 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
         try:
             request = json.loads(line)
             if request.get("method") == "tools/list":
-                response = {"tools": [
-                    {"name": "kakao_settlement_draft", "description": "Parse an exported KakaoTalk conversation and return a review-gated settlement draft"},
-                    {"name": "settlement_draft", "description": "Extract and calculate a review-gated settlement draft"},
-                    {"name": "kakao_project_timeline", "description": "Extract project lifecycle, revision rounds, delivery risks, and missing confirmations from a KakaoTalk export"},
-                    {"name": "kakao_case_ingest", "description": "Ingest one Kakao webhook message with message idempotency"},
-                    {"name": "kakao_chat_bind", "description": "Bind a Kakao chat id to a vendor case"},
-                    {"name": "kakao_reply_draft", "description": "Create a stored reply draft from a case's messages"},
-                    {"name": "kakao_reply_approve", "description": "Approve a stored reply draft; sending remains external"},
-                    {"name": "kakao_reply_send", "description": "Send an already approved reply through the configured Kakao Bot API"},
-                    {"name": "business_status_check", "description": "Query the official National Tax Service business status when configured"},
-                    {"name": "address_search", "description": "Search official Korean road-name addresses when configured"},
-                    {"name": "store_search", "description": "Search local stores from the approved small-business commercial district API"},
-                    {"name": "support_program_search", "description": "Find region and industry support-program candidates with official source links"},
-                    {"name": "support_catalog_search", "description": "Search the configured official SME support-program CSV"},
-                    {"name": "decision_action_plan", "description": "Create an operation, pause, or transition action plan"},
-                    {"name": "decision_report_draft", "description": "Create a reviewable operation and transition counseling report"},
-                    {"name": "action_complete", "description": "Record a task as completed by the user without claiming government submission"},
-                ]}
+                # MCP clients require an inputSchema for every advertised tool.
+                # Keep the schema permissive here because the dispatcher performs
+                # the tool-specific validation and returns JSON-RPC errors.
+                tool_schema = {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": True,
+                }
+                tool_definitions = [
+                    ("kakao_settlement_draft", "Parse an exported KakaoTalk conversation and return a review-gated settlement draft"),
+                    ("settlement_draft", "Extract and calculate a review-gated settlement draft"),
+                    ("kakao_project_timeline", "Extract project lifecycle, revision rounds, delivery risks, and missing confirmations from a KakaoTalk export"),
+                    ("kakao_case_ingest", "Ingest one Kakao webhook message with message idempotency"),
+                    ("kakao_chat_bind", "Bind a Kakao chat id to a vendor case"),
+                    ("kakao_reply_draft", "Create a stored reply draft from a case's messages"),
+                    ("kakao_reply_approve", "Approve a stored reply draft; sending remains external"),
+                    ("kakao_reply_send", "Send an already approved reply through the configured Kakao Bot API"),
+                    ("business_status_check", "Query the official National Tax Service business status when configured"),
+                    ("address_search", "Search official Korean road-name addresses when configured"),
+                    ("store_search", "Search local stores from the approved small-business commercial district API"),
+                    ("support_program_search", "Find region and industry support-program candidates with official source links"),
+                    ("support_catalog_search", "Search the configured official SME support-program CSV"),
+                    ("decision_action_plan", "Create an operation, pause, or transition action plan"),
+                    ("decision_report_draft", "Create a reviewable operation and transition counseling report"),
+                    ("action_complete", "Record a task as completed by the user without claiming government submission"),
+                    ("unit_economics_calculate", "Deterministically calculate monthly revenue, contribution margin, break-even revenue, break-even customers per day, operating profit, and 20% downside from average ticket, customers per day, operating days, fixed cost, and variable cost rate"),
+                    ("contribution_margin_calculate", "Deterministically calculate per-order contribution margin after variable costs such as ingredients, packaging, delivery, platform fee, and advertising"),
+                    ("acquisition_economics_evaluate", "Deterministically compare CAC with LTV-derived allowable CAC using contribution margin rate and target profit share"),
+                ]
+                response = {
+                    "tools": [
+                        {"name": name, "description": description, "inputSchema": dict(tool_schema)}
+                        for name, description in tool_definitions
+                    ]
+                }
             elif request.get("method") == "tools/call" and request["params"]["name"] == "kakao_settlement_draft":
                 args = request["params"].get("arguments", {})
                 rules = _contract_rules(args)
@@ -122,6 +146,32 @@ def serve(pipeline: SettlementPipeline, case_service: KakaoCaseService | None = 
             elif request.get("method") == "tools/call" and request["params"]["name"] == "action_complete":
                 args = request["params"].get("arguments", {})
                 response = {"structuredContent": action_complete(args)}
+            elif request.get("method") == "tools/call" and request["params"]["name"] == "unit_economics_calculate":
+                args = request["params"].get("arguments", {})
+                result = calculate_unit_economics(UnitEconomicsInput(
+                    average_ticket=Decimal(str(args["average_ticket"])),
+                    customers_per_day=Decimal(str(args["customers_per_day"])),
+                    operating_days=Decimal(str(args["operating_days"])),
+                    fixed_cost=Decimal(str(args["fixed_cost"])),
+                    variable_cost_rate=Decimal(str(args["variable_cost_rate"])),
+                ))
+                response = {"structuredContent": _jsonable(result)}
+            elif request.get("method") == "tools/call" and request["params"]["name"] == "contribution_margin_calculate":
+                args = request["params"].get("arguments", {})
+                result = calculate_contribution_margin(ContributionMarginInput(
+                    selling_price=Decimal(str(args["selling_price"])),
+                    variable_costs=tuple(Decimal(str(value)) for value in args.get("variable_costs", [])),
+                ))
+                response = {"structuredContent": _jsonable(result)}
+            elif request.get("method") == "tools/call" and request["params"]["name"] == "acquisition_economics_evaluate":
+                args = request["params"].get("arguments", {})
+                result = evaluate_acquisition_economics(
+                    ltv=Decimal(str(args["ltv"])),
+                    contribution_margin_rate=Decimal(str(args["contribution_margin_rate"])),
+                    cac=Decimal(str(args["cac"])),
+                    target_profit_share=Decimal(str(args.get("target_profit_share", "1"))),
+                )
+                response = {"structuredContent": _jsonable(result)}
             elif request.get("method") == "tools/call" and case_service:
                 name = request["params"]["name"]
                 args = request["params"].get("arguments", {})

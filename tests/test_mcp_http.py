@@ -40,6 +40,10 @@ class McpHttpTests(unittest.TestCase):
                 self.assertIn("result", payload)
                 if method == "initialize":
                     self.assertEqual(payload["result"]["protocolVersion"], "2024-11-05")
+                else:
+                    tools = payload["result"]["tools"]
+                    self.assertGreater(len(tools), 0)
+                    self.assertTrue(all(tool["inputSchema"]["type"] == "object" for tool in tools))
             connection.close()
         finally:
             server.shutdown()
